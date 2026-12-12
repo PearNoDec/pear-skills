@@ -1,13 +1,13 @@
 () => {
-  // 1Panel terminal controller: injects window.__term (also keeps the window.__t1p alias)
-  // Usage: chrome-devtools MCP → evaluate_script({ pageId, function: <contents of this file> })
+  // 1Panel 终端控制器：注入后挂到 window.__term（同时保留 window.__t1p 别名）
+  // 用法：chrome-devtools MCP → evaluate_script({ pageId, function: <本文件内容> })
   //
-  // How it works:
-  //   - 1Panel v2 renders xterm.js with the DOM renderer → .xterm-rows holds plain text
-  //   - Terminal WebSocket: ws://host/api/v1/terminals?cols=80&rows=24&id=1
-  //   - Protocol is JSON: send/receive are both {"type":"cmd","data":"<base64>"}, plus a heartbeat
-  //   - The instance hides in a bundled module closure, absent from Vue/Pinia → patch WebSocket.prototype.send,
-  //     send one left/right arrow key poke so xterm fires onData → capture the socket instance
+  // 原理：
+  //   - 1Panel v2 用 xterm.js 的 DOM renderer → .xterm-rows 里就是纯文本
+  //   - 终端 WebSocket: ws://host/api/v1/terminals?cols=80&rows=24&id=1
+  //   - 协议是 JSON：发送/接收都是 {"type":"cmd","data":"<base64>"}，另有 heartbeat
+  //   - 实例藏在打包模块闭包里，Vue/Pinia 里都没有 → 给 WebSocket.prototype.send 打桩，
+  //     送一次左右方向键 poke，让 xterm 触发 onData → 捕获 socket 实例
 
   const VERSION = 1;
 
@@ -26,12 +26,12 @@
   const strip = t => t
     .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, '')   // OSC
     .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')          // CSI
-    .replace(/\x1b[@-Z\\-_]/g, '')                      // other ESC sequences
-    .replace(/\r(?!\n)/g, '')                           // lone CR
-    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '');  // control characters
+    .replace(/\x1b[@-Z\\-_]/g, '')                      // 其他 ESC
+    .replace(/\r(?!\n)/g, '')                           // 单独 CR
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '');  // 控制字符
   const sleep = ms => new Promise(z => setTimeout(z, ms));
 
-  // ---- socket capture ----
+  // ---- socket 捕获 ----
   const H = window.__termHook = window.__termHook || { seen: [], frames: [], patched: false };
   if (!H.patched) {
     H.patched = true;
@@ -70,13 +70,13 @@
   const idOf = ws => { try { return new URL(ws.url).searchParams.get('id') || '1'; } catch (e) { return '?'; } };
   const pick = id => {
     const list = live();
-    list.forEach(attach);            // attach listeners to newly discovered sockets too
+    list.forEach(attach);            // 新发现的 socket 也要挂上监听
     if (!list.length) return null;
     if (id === undefined || id === null) return list[0];
     return list.find(w => idOf(w) === String(id)) || list[0];
   };
 
-  // Send a pair of left/right arrow keys: net effect is zero at a shell prompt, only triggers one ws.send
+  // 送一对左右方向键：在 shell 提示符下净效果为零，只为触发一次 ws.send
   const poke = () => {
     const ta = document.querySelector('.xterm-helper-textarea');
     if (!ta) return false;
@@ -112,10 +112,10 @@
       types: w.__pt ? w.__pt.types.slice(-3) : []
     })),
 
-    // Check whether this is a terminal page / whether the socket is ready
+    // 确认是不是终端页 / socket 是否就绪
     status: () => ({ page: isTermPage(), sockets: live().length, url: location.href }),
 
-    // read: visible screen of the focused tab (plain text from the DOM renderer)
+    // 读：当前聚焦 tab 的可见屏（DOM renderer 的纯文本）
     read: id => {
       const r = visibleRows();
       if (r && r.innerText.trim()) return r.innerText;
@@ -123,17 +123,17 @@
       return ws ? streamOf(ws).split('\n').slice(-60).join('\n') : '';
     },
 
-    // read: full output stream received since injection (ANSI stripped)
+    // 读：注入以来收到的完整输出流（已去 ANSI）
     stream: id => streamOf(pick(id)),
 
-    // send: text command, appends \r automatically; pokes and waits first when there is no socket
+    // 发：文本命令，自动补 \r；无 socket 时先 poke 再等
     send: async (cmd, opts) => {
       const o = Object.assign({ id: null, poke: true, wait: 2500 }, opts || {});
       let ws = pick(o.id);
       if (!ws && o.poke) { poke(); ws = pick(o.id); }
       const t0 = Date.now();
       while (!ws && Date.now() - t0 < o.wait) { await sleep(120); ws = pick(o.id); }
-      if (!ws) return { ok: false, reason: 'no live websocket (page not connected, or re-inject after reload)' };
+      if (!ws) return { ok: false, reason: 'no live websocket（页面未连终端，或需刷新后重注）' };
       const line = String(cmd).replace(/\r/g, '').replace(/\n/g, '\r') + '\r';
       try {
         ws.send(JSON.stringify({ type: 'cmd', data: b64e(line) }));
@@ -143,7 +143,7 @@
       }
     },
 
-    // run: send → poll the output stream until stable and back at a prompt → return the delta
+    // 跑：发命令 → 轮询输出流到稳定且回到提示符 → 返回增量
     run: async (cmd, opts) => {
       const o = Object.assign({ id: null, timeout: 15000, settle: 500 }, opts || {});
       let ws = pick(o.id);
@@ -176,7 +176,7 @@
       };
     },
 
-    // raw frames: for protocol debugging (send payloads + received types)
+    // 原始帧：排查协议用（send 载荷 + 收到的 type）
     frames: () => H.frames.slice(-20),
     poke: () => poke()
   };

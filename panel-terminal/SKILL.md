@@ -1,73 +1,73 @@
 ---
 name: panel-terminal
-description: Screenshot-free read/write channel for hosting-panel terminals (BT Panel / 1Panel) — read xterm text directly and send commands over the panel's own WebSocket. Route here when the user says "BT terminal", "BT panel terminal", "1Panel terminal", "panel terminal", "read the terminal", "run this on the server", "execute it in the terminal", or the Chinese equivalents 宝塔终端、宝塔面板终端、bt面板终端、bt终端、1Panel终端、面板终端、读一下终端、读终端、在服务器上跑、在服务器上执行、终端里执行, or whenever output must be read from or commands run in a panel xterm page.
+description: 面板终端(宝塔 BT Panel / 1Panel)的无截图读写通道——直接读 xterm 文本、走面板自己的 WebSocket 发命令。用户说「宝塔终端」「bt 面板终端」「1Panel 终端」「面板终端」「读一下终端」「在服务器上跑」「终端里执行」或任何需要在面板 xterm 页取输出/执行命令的场景，路由到这里。
 license: MIT
 metadata:
   author: pearno
   version: "1.1.0"
 ---
 
-# panel-terminal · Direct terminal read/write (BT Panel + 1Panel)
+# panel-terminal · 面板终端直读直写（宝塔 + 1Panel）
 
-**Purpose**: replace "screenshot → read it by eye" with "read text → send commands". Both panels expose the same API: `window.__term`.
+**定位**：把"截图 → 肉眼识别"换成"读文本 → 发命令"。两个面板暴露同一套 API：`window.__term`。
 
 ```js
-__term.tabs()        // available terminal sockets / tabs
-__term.read()        // current visible screen (plain text)
-__term.stream()      // full output stream received since injection (ANSI stripped)
-__term.send(cmd)     // send a command, do not wait for the result
-__term.run(cmd)      // send + wait for the prompt → { delta, tail, ms }
+__term.tabs()        // 有哪些终端 socket/tab
+__term.read()        // 读当前可见屏（纯文本）
+__term.stream()      // 注入以来收到的完整输出流（已去 ANSI）
+__term.send(cmd)     // 发命令，不等结果
+__term.run(cmd)      // 发命令 + 等提示符 → { delta, tail, ms }
 ```
 
-## Panel detection
+## 面板判别
 
-| Signal | Panel | Reference | Injector |
+| 特征 | 面板 | 细节 | 注入脚本 |
 |---|---|---|---|
-| URL contains `/xterm`, DOM `#root.__vue_app__` | BT Panel | `references/bt-panel.md` | `scripts/inject-bt.js` |
-| URL contains `/hosts/terminal`, DOM `#app.__vue_app__` | 1Panel | `references/1panel.md` | `scripts/inject-1panel.js` |
+| url 含 `/xterm`、标题「宝塔Linux面板」、DOM `#root.__vue_app__` | 宝塔 | `references/bt-panel.md` | `scripts/inject-bt.js` |
+| url 含 `/hosts/terminal`、标题「1Panel」、`#app.__vue_app__` | 1Panel | `references/1panel.md` | `scripts/inject-1panel.js` |
 
-Both injectors install `window.__term` (BT also keeps `__btTerm`; 1Panel also keeps `__t1p`).
+两个脚本都写入 `window.__term`（宝塔另留 `__btTerm`，1Panel 另留 `__t1p`）。
 
-## Standard workflow (chrome-devtools MCP)
+## 标准流程（chrome-devtools MCP）
 
-1. `list_pages` → select the page whose URL contains `/xterm` (BT) or `/hosts/terminal` (1Panel) → `select_page`
-2. Read the panel's reference file — it carries the protocol, the discovery trick and the pitfalls:
+1. `list_pages` → 选 url 带 `/xterm`（宝塔）或 `/hosts/terminal`（1Panel）的页 → `select_page`
+2. 先读对应面板的细节文件——协议、发现方式和坑都在里面：
    - 1Panel → `references/1panel.md`
-   - BT Panel → `references/bt-panel.md`
-3. Read the matching injector file in full, then pass its entire contents as the `function` argument of `evaluate_script`. **Re-inject after a page reload or route change**; injection is idempotent and only overwrites `__term`.
-4. Call `__term.run()` / `__term.read()`.
+   - 宝塔 → `references/bt-panel.md`
+3. 读取对应的注入脚本全文，作为 `evaluate_script` 的 `function` 参数传入（**页面刷新 / 切路由后要重注**；幂等，重注只是覆盖 `__term`）
+4. 用 `__term.run()` / `__term.read()`
 
 ```js
-// cold start is fine: run() discovers the socket internally
+// 冷启动也行：run() 内部会 poke 自动发现 socket
 async () => await window.__term.run('hostname; whoami; df -h / | tail -1')
 
-// read the visible screen only
+// 只读当前屏
 () => window.__term.read()
 ```
 
-## Structure
+## 结构
 
 ```text
 panel-terminal/
-├── SKILL.md                  # Entry: API, detection, workflow, fallback ladder
+├── SKILL.md                  # 入口：API、面板判别、工作流、兜底阶梯
 ├── references/
-│   ├── 1panel.md             # 1Panel protocol, discovery, usage, pitfalls
-│   └── bt-panel.md           # BT Panel Pinia internals, usage, pitfalls
+│   ├── 1panel.md             # 1Panel 协议、发现方式、用法、坑
+│   └── bt-panel.md           # 宝塔 Pinia 结构、用法、坑
 └── scripts/
-    ├── inject-1panel.js      # Full 1Panel injector
-    └── inject-bt.js          # Full BT Panel injector
+    ├── inject-1panel.js      # 1Panel 完整注入器
+    └── inject-bt.js          # 宝塔完整注入器
 ```
 
-## Fallback ladder (in order)
+## 兜底阶梯（按顺序）
 
-1. Inject the matching script → use it if it works
-2. Structural drift: probe stores/globals, print the keys of every suspicious object, then look for one with `buffer.active.getLine` (xterm) or `readyState` (ws)
-3. 1Panel: `WebSocket.prototype.send` patch + poke to capture the socket; BT: the recursive scan in `scripts/inject-bt.js`
-4. Still failing: wrap `ws.onmessage` to capture raw frames; or patch the `WebSocket` constructor via `navigate_page`'s `initScript` before page load (cost: full reload, session reconnect)
-5. Screenshot only as the last resort — when you genuinely need colors or TUI layout
+1. compact 注入 → 能用就用
+2. 结构变形：先探测 store/全局，打印所有可疑对象的 key，找带 `buffer.active.getLine`（xterm）或 `readyState`（ws）的
+3. 1Panel：`WebSocket.prototype.send` 打桩 + poke 抓 socket；宝塔：`scripts/inject-bt.js` 的递归扫描
+4. 还不行：包 `ws.onmessage` 抓原始帧；或 `navigate_page` 的 `initScript` 在页面加载前 patch `WebSocket` 构造器（代价：整页刷新，会话重连）
+5. 最后才截图 —— 只在需要看颜色/TUI 排版时用
 
-## Output conventions
+## 输出约定
 
-- Show the user the **raw terminal text**, not a screenshot
-- For long output, `tail` / `grep` first; never dump the whole buffer
-- Destructive commands (rm/kill/service restarts) touch the target machine — state the blast radius in one line before running them; this skill only provides the channel
+- 给用户看**终端原文**，不贴截图
+- 长输出先 `tail` / `grep` 再返回，别整段倒
+- 破坏性命令（rm/kill/重启服务）属于"在目标机器上动手"，执行前用一句话报出爆炸半径（影响范围）；本技能只负责通道

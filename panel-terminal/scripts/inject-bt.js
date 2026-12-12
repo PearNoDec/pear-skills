@@ -1,7 +1,7 @@
 () => {
-  // BT Panel xterm terminal controller: injects window.__btTerm
-  // Usage: chrome-devtools MCP → evaluate_script({ pageId, function: <contents of this file> })
-  // v3: socket state is re-read live with recursive unref; fixes the false "UNKNOWN" after BT reconnects
+  // 宝塔面板 xterm 终端控制器：注入后挂到 window.__btTerm
+  // 用法：chrome-devtools mcp → evaluate_script({ pageId, function: <本文件内容> })
+  // v3：socket 状态改为每次实时重取 + 递归 unref；修复宝塔重连后 wrapper 失联导致的 "UNKNOWN" 误判
   if (window.__btTerm && window.__btTerm.version >= 3) {
     return { already: true, tabs: window.__btTerm.tabs() };
   }
@@ -13,7 +13,7 @@
     typeof v.write === 'function' && typeof v.onData === 'function' &&
     v.buffer && v.buffer.active && typeof v.buffer.active.getLine === 'function';
 
-  // Recursively unwrap Vue refs / proxies carrying _value / _rawValue until a bare WebSocket with readyState
+  // 递归解包 Vue ref / 带 _value / _rawValue 的代理，直到拿到带 readyState 的裸 WebSocket
   const unref = (v, n) => {
     n = n || 0;
     while (v && typeof v === 'object' && n++ < 5) {
@@ -70,7 +70,7 @@
 
   const app = findApp();
   const pinia = findPinia(app);
-  if (!pinia) return { error: 'no vue app / pinia — not a BT Panel page?' };
+  if (!pinia) return { error: 'no vue app / pinia —— 不是宝塔面板页？' };
 
   const tabs = [];
   const seen = new Set();
@@ -82,7 +82,7 @@
     tabs.push({ id: String(id), ref, term, sock: asSock(ref) });
   };
 
-  // 1) Common shape: some store.$state.<dict> = { 'terminal-xxx': refObj }
+  // 1) 常见结构命中：某 store.$state.<dict> = { 'terminal-xxx': refObj }
   for (const [, store] of pinia._s) {
     let st;
     try { st = store.$state; } catch (e) { continue; }
@@ -98,7 +98,7 @@
     }
   }
 
-  // 2) Fallback: shallow-scan every store's state (depth 4) for objects with write + buffer
+  // 2) 兜底：浅扫所有 store state（深度 4），抓 write+buffer 对象
   if (!tabs.length) {
     const walk = (v, path, d) => {
       if (!v || typeof v !== 'object' || d > 4) return;
@@ -121,8 +121,7 @@
   const pick = id => (id === undefined || id === null) ? tabs[0]
     : (tabs.find(t => t.id === String(id)) || (typeof id === 'number' ? tabs[id] : null) || tabs[0]);
 
-  // Re-read the socket on every call: after a BT reconnect the store wrapper may be replaced wholesale,
-  // so the socket cached at injection time goes stale
+  // 每次即时重取 socket：宝塔重连后 store 里的 wrapper 可能被整体替换，注入时缓存的会失联
   const sockOf = t => {
     if (!t) return null;
     if (t.ref) { const s = asSock(t.ref); if (s) return s; }
@@ -175,10 +174,10 @@
       hasSocket: !!sockOf(t)
     })),
 
-    // read: visible screen + scrollback as plain text (ANSI already consumed by xterm)
+    // 读：可见屏 + 回滚历史，纯文本（ANSI 已被 xterm 渲染掉）
     read: (id) => { const t = pick(id); return t ? text(t.term) : null; },
 
-    // send: wait for OPEN (triggering a reconnect if needed) → send a text frame; fall back to raw ws.send
+    // 发：等 OPEN（必要时触发重连）→ 发文本帧；失败退到裸 ws.send
     send: async (cmd, id, opts) => {
       const o = Object.assign({ wait: 8000 }, opts || {});
       const t = pick(id);
@@ -193,7 +192,7 @@
           await new Promise(z => setTimeout(z, 250));
         }
       }
-      // fallback: hit the bare WebSocket directly (field-tested: the server accepts text frames)
+      // 兜底：直接打裸 WebSocket（实测文本帧服务端认）
       const ws = rawWs(t);
       if (ws && ws.readyState === 1) {
         try { ws.send(line); return { ok: true, id: t.id, via: 'raw-ws' }; } catch (e) {}
@@ -201,7 +200,7 @@
       return { ok: false, reason: 'send failed: ' + statusOf(t) };
     },
 
-    // run: send → poll until the content is stable and back at a prompt → return the new output
+    // 跑：发命令 → 轮询到内容稳定且回到提示符 → 返回新增输出
     run: async (cmd, opts) => {
       const o = Object.assign({ timeout: 25000, settle: 600, id: null, wait: 8000 }, opts || {});
       const t = pick(o.id);
@@ -228,7 +227,7 @@
       };
     },
 
-    // Capture raw ws frames (including ANSI); fallback when the store shape drifts
+    // 抓原始 ws 帧（含 ANSI），store 结构变形时的兜底
     raw: (on) => {
       const t = pick(null), ws = t && rawWs(t);
       if (!ws) return { ok: false, reason: 'no raw ws' };
@@ -257,6 +256,6 @@
   };
 
   window.__btTerm = api;
-  window.__term = api;   // unified entry point: both 1Panel and BT use __term
+  window.__term = api;   // 统一入口：1Panel / 宝塔都叫 __term
   return { installed: true, version: VERSION, panel: 'bt', tabs: api.tabs() };
 }

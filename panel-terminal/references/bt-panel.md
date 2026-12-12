@@ -1,45 +1,45 @@
-# BT Panel terminal internals
+# 宝塔（BT Panel）终端细节
 
-Read this before injecting into a BT Panel terminal page.
+注入宝塔终端页之前先读这份。
 
-## How it works
+## 原理
 
-- BT renders xterm on a **canvas**; there is no text in the DOM.
-- But the terminal instance and WebSocket live in **Vue Pinia**:
+- 宝塔 xterm 用 **canvas** 渲染，DOM 里没有文字
+- 但终端实例和 WebSocket 都在 **Vue Pinia** 里：
 
 ```
 #root.__vue_app__
-  → provides[Symbol]  (Pinia, _s is a Map)
+  → provides[Symbol]  (Pinia, _s 是 Map)
     → store "TERM-STORE".$state
         terminalList   : [{id, hostInfo:{ps,host}}]
         terminalRefs   : { "terminal-xxxx": refObj }
-            refObj.useTerminal()        → xterm.js Terminal (buffer is readable)
+            refObj.useTerminal()        → xterm.js Terminal（buffer 可读）
             refObj.socketInfo().socket  → { send(), status(OPEN), ws }
 ```
 
-- Read: `term.buffer.active.getLine(i).translateToString(true)`.
-- Write: `socket.send('cmd\r')` — a text frame, equivalent to typing + Enter.
+- 读：`term.buffer.active.getLine(i).translateToString(true)`
+- 写：`socket.send('cmd\r')` —— 文本帧，等价打字 + 回车
 
-## Injection
+## 注入
 
-Read `scripts/inject-bt.js` and pass its entire contents as the `function` argument of `evaluate_script`. It installs `window.__btTerm` and the unified `window.__term`.
+读取 `scripts/inject-bt.js` 全文，作为 `evaluate_script` 的 `function` 参数传入。脚本写入 `window.__btTerm` 和统一入口 `window.__term`。
 
-Since v3, socket state is re-read live (`sockOf()` + recursive `unref`) and judged by `ws.readyState`, so a page that has reconnected can call `run()` directly.
+v3 起 socket 状态每次实时重取（`sockOf()` + 递归 `unref`）并按 `ws.readyState` 判定，重连过的页面也能直接 `run()`。
 
-The injector first walks the common Pinia shape (`store.$state.<dict> = { 'terminal-xxx': refObj }`). If that misses, it shallow-scans every store's state (depth 4) for objects with `write` + `buffer` — that recursive scan is the resilience you keep it for.
+脚本先走常见结构（`store.$state.<dict> = { 'terminal-xxx': refObj }`）；没命中时浅扫所有 store state（深度 4）找带 `write` + `buffer` 的对象——递归扫描就是它的兜底价值。
 
-The script exposes:
+脚本暴露：
 
-| Method | Returns |
+| 方法 | 返回 |
 |---|---|
-| `tabs()` | `{ id, cols, rows, scrollback, status, hasSocket }` per terminal |
-| `read(id?)` | visible screen + scrollback as plain text |
-| `send(cmd, id?, opts?)` | waits for OPEN (reconnecting if needed), sends a text frame |
-| `run(cmd, opts?)` | sends + polls until stable and back at a prompt → `{ ok, id, via, delta, tail }` |
-| `raw(on)` | toggles raw `ws.onmessage` capture (including ANSI) |
-| `rawText()` | accumulated raw frames |
+| `tabs()` | 每个终端的 `{ id, cols, rows, scrollback, status, hasSocket }` |
+| `read(id?)` | 可见屏 + 回滚历史，纯文本 |
+| `send(cmd, id?, opts?)` | 等 OPEN（必要时重连）后发文本帧 |
+| `run(cmd, opts?)` | 发命令并轮询到稳定且回到提示符 → `{ ok, id, via, delta, tail }` |
+| `raw(on)` | 开关原始 `ws.onmessage` 抓帧（含 ANSI） |
+| `rawText()` | 累积的原始帧 |
 
-## Usage
+## 用法
 
 ```js
 () => window.__term.ids()
@@ -47,13 +47,13 @@ The script exposes:
 async () => await window.__term.run('systemctl status php-fpm-84 --no-pager')
 ```
 
-## Pitfalls
+## 坑
 
-1. **Text frames only**: sending `Uint8Array`/`ArrayBuffer` makes the server drop the connection immediately.
-2. **Check `ws.readyState === 1` before sending**: BT's `socket.send` silently enqueues and returns false when the socket is not OPEN.
-3. **Do not use `term.paste()` to execute commands**: it echoes locally, but `\r` does not trigger execution.
-4. **Reconnects redraw the MOTD**: `run()`'s length-based delta can miss, so treat `tail` as the source of truth.
-5. **A page reload / route change rebuilds the store**: injection stops working; just re-inject.
-6. **Multiple tabs**: keys look like `terminal-FAsAxbfF`; the first one is used by default.
-7. **Interactive programs** (vim/htop/top): content never settles → use `read()` to look at the screen, not `run()`.
-8. **The socket wrapper is replaced on reconnect**: `socketInfo().socket` may return a new wrapper on every call, so the `t.sock` cached at injection time goes stale and `status` keeps reporting the old value (the actual ws is OPEN but the script says `UNKNOWN`). Since v3, `sockOf()` re-reads it live and `ws.readyState` decides the state; on v2 a reconnected page makes `run()` fail with `socket not OPEN: UNKNOWN` — either send through `t.sock.send()` or upgrade the injector.
+1. **只能发文本帧**：发 `Uint8Array`/`ArrayBuffer` 服务端直接断连。
+2. **发送前确认 `ws.readyState === 1`**：宝塔的 `socket.send` 在非 OPEN 时静默入队返回 false。
+3. **`term.paste()` 不要用于执行命令**：本地回显，但 `\r` 不触发执行。
+4. **重连会重刷 MOTD**：`run()` 的 delta 按长度截可能失准 → 以 `tail` 为准。
+5. **刷新页面/切路由 store 会重建**：注入失效，重注即可。
+6. **多标签**：key 形如 `terminal-FAsAxbfF`，默认取第一个。
+7. **交互式程序**（vim/htop/top）：内容永不稳定 → 用 `read()` 看屏，别用 `run()`。
+8. **socket wrapper 会随重连被替换**：`socketInfo().socket` 每次调用可能返回新 wrapper，注入时缓存的 `t.sock` 会失联，`status` 停在旧值（表现为实际 ws 已 OPEN 却报 `UNKNOWN`）。v3 起 `sockOf()` 每次实时重取、按 `ws.readyState` 判状态；v2 在重连过的页面上 `run()` 会误报 `socket not OPEN: UNKNOWN`，此时改走 `t.sock.send()` 或升级注入器。
