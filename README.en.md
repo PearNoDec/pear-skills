@@ -28,12 +28,6 @@ npx skills add PearNoDec/pear-skills
 
 Restart your session and describe the task in natural language, e.g. "redesign this SaaS landing page".
 
-## Notes
-
-`premium-frontend-design` ships `assets/tokens.schema.css` with **structure, not values**. A token file with a working palette gets copied verbatim, and then every project built from it looks the same — the exact failure this skill exists to prevent, just relocated one level up. Copy the architecture; derive the values from your brand.
-
-For Chinese-language products, `standards/cjk-typography.md` is required reading: line height, synthetic bold, font stack order, punctuation compression, line-breaking rules, and subsetting 3–10MB web fonts. Latin typography defaults cramp and blur a Chinese interface.
-
 ## Roadmap
 
 New skills land continuously, focused on directions that solve real problems: security testing, code auditing, reverse engineering, documentation generation. Star the repo to follow along.
