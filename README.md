@@ -2,7 +2,7 @@
 
 # pear-skills
 
-![skills](https://img.shields.io/badge/skills-2-8A2BE2) ![license](https://img.shields.io/badge/license-MIT-blue)
+![skills](https://img.shields.io/badge/skills-3-8A2BE2) ![license](https://img.shields.io/badge/license-MIT-blue)
 
 **A curated collection of AI coding agent skills.**
 
@@ -27,6 +27,7 @@ A good skill typically has:
 | ----- | :-----: | ----------- |
 | [premium-frontend-design](./premium-frontend-design) | 3.0.0 | Enterprise-grade frontend design and implementation skill for corporate websites, SaaS products, dashboards and admin systems |
 | [panel-terminal](./panel-terminal) | 1.1.0 | Screenshot-free terminal read/write for BT Panel and 1Panel — read xterm text and send commands over the panel's own WebSocket |
+| [git-commit](./git-commit) | 1.0.0 | Enforces a single commit convention everywhere: Conventional Commits titles with Chinese bullet bodies, split by topic into as many commits as the change warrants |
 
 ## Installation
 
@@ -51,6 +52,8 @@ After restarting your session, just describe the task in natural language, e.g. 
 pear-skills/
 ├── LICENSE
 ├── premium-frontend-design/   # Enterprise-grade frontend design skill
+├── git-commit/                # Commit convention: message format + topic-based splitting
+│   └── SKILL.md               # Entry point: format, batching rules, execution flow
 └── panel-terminal/            # Browser-panel terminal read/write channel (BT / 1Panel)
     ├── SKILL.md               # Entry point: API, detection, workflow, fallback ladder
     ├── references/            # 1panel.md, bt-panel.md — protocol and pitfalls

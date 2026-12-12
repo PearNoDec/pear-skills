@@ -2,7 +2,7 @@
 
 # pear-skills
 
-![skills](https://img.shields.io/badge/skills-2-8A2BE2) ![license](https://img.shields.io/badge/license-MIT-blue)
+![skills](https://img.shields.io/badge/skills-3-8A2BE2) ![license](https://img.shields.io/badge/license-MIT-blue)
 
 **一个专门分享 AI 编程代理技能（Skills）的集合项目。**
 
@@ -27,6 +27,7 @@ Skill 是一种模块化的智能体能力扩展：一个以 `SKILL.md` 为入�
 | ---- | :--: | ---- |
 | [premium-frontend-design](./premium-frontend-design) | 3.0.0 | 企业级前端设计与实现技能，覆盖官网、SaaS、后台管理系统等场景 |
 | [panel-terminal](./panel-terminal) | 1.1.0 | 宝塔 / 1Panel 终端无截图读写：直接读 xterm 文本，走面板自己的 WebSocket 发命令 |
+| [git-commit](./git-commit) | 1.0.0 | 统一 Git 提交规范：Conventional Commits 标题 + 中文要点正文，按改动主题拆成尽可能多的提交 |
 
 ## 安装使用
 
@@ -59,6 +60,8 @@ pear-skills/
 │   ├── workflow/              # 流程、评审清单、浏览器验证回路
 │   ├── templates/             # 简报 / 计划 / 报告，均为可选
 │   └── examples/              # 一个带真实代码的 before/after 示例
+├── git-commit/                # Git 提交规范：消息格式 + 按主题分批
+│   └── SKILL.md               # 入口：格式、分批规则、执行流程
 └── panel-terminal/            # 面板终端读写通道（宝塔 / 1Panel）
     ├── SKILL.md               # 入口：API、面板判别、工作流、兜底阶梯
     ├── references/            # 1panel.md / bt-panel.md —— 协议细节与坑
