@@ -1,85 +1,43 @@
-[English](./README.md) | [简体中文](./README.zh-CN.md)
+[English](./README.en.md) | [简体中文](./README.md)
 
 # pear-skills
 
 ![skills](https://img.shields.io/badge/skills-5-8A2BE2) ![license](https://img.shields.io/badge/license-MIT-blue)
 
-**A curated collection of AI coding agent skills.**
+**一个分享实用 AI 编程代理技能的仓库。**
 
-Battle-tested Agent Skills that give AI coding agents (ZCode, Claude Code, Cursor, etc.) plug-and-play domain expertise in your workflow, instead of starting from scratch every time.
+同一个活儿反复做，就把做法沉淀下来。这里的每个 Skill 都在真实项目里跑过、踩过坑、改到能用，装进代理即插即用，不必每次从零解释规则。
 
----
+适用于 ZCode、Claude Code、Cursor 等支持 Agent Skills 的工具。
 
-## What is a Skill?
+## 技能列表
 
-A Skill is a modular capability extension for an agent: a folder with `SKILL.md` as its entry point, containing structured instructions, domain standards, workflows and templates. The agent loads it when a relevant task is triggered, so it works like a senior expert instead of guessing.
+| 技能 | 版本 | 一句话 |
+| ---- | :--: | ------ |
+| [premium-frontend-design](./premium-frontend-design) | 3.0.0 | 企业级前端设计与实现：官网、SaaS、后台管理系统 |
+| [git-commit](./git-commit) | 1.0.0 | 统一提交规范：Conventional Commits 标题 + 中文要点正文，按主题分批 |
+| [github-mirror](./github-mirror) | 1.0.0 | GitHub 下载加速：链接前拼 gh-proxy 前缀，自动探活切换，支持断点续传 |
+| [huggingface-mirror](./huggingface-mirror) | 1.0.0 | HuggingFace 下载加速：按镜像顺序选站，失败或低速自动切 |
+| [panel-terminal](./panel-terminal) | 1.1.0 | 宝塔 / 1Panel 终端读写：读 xterm 文本，走面板自己的 WebSocket 发命令 |
 
-A good skill typically has:
-
-- **Clear trigger conditions** — the agent knows when to use it
-- **Distilled domain knowledge** — expert experience distilled into reusable rules and workflows
-- **Structured reference files** — a lean entry point, details on demand
-- **Portable** — copy the folder into any supporting agent and it works
-
-## Skills
-
-| Skill | Version | Description |
-| ----- | :-----: | ----------- |
-| [premium-frontend-design](./premium-frontend-design) | 3.0.0 | Enterprise-grade frontend design and implementation skill for corporate websites, SaaS products, dashboards and admin systems |
-| [panel-terminal](./panel-terminal) | 1.1.0 | Screenshot-free terminal read/write for BT Panel and 1Panel — read xterm text and send commands over the panel's own WebSocket |
-| [git-commit](./git-commit) | 1.0.0 | Enforces a single commit convention everywhere: Conventional Commits titles with Chinese bullet bodies, split by topic into as many commits as the change warrants |
-| [github-mirror](./github-mirror) | 1.0.0 | GitHub download acceleration: prefix original URLs with a gh-proxy endpoint, with ordered failover across verified prefixes and Range-based resume |
-| [huggingface-mirror](./huggingface-mirror) | 1.0.0 | HuggingFace model/dataset download acceleration: default to aifasthub, fall through hf-mirror endpoints, switch automatically on failure or slow throughput |
-
-## Installation
-
-Install with a single command:
+## 安装使用
 
 ```bash
 npx skills add PearNoDec/pear-skills
 ```
 
-After restarting your session, just describe the task in natural language, e.g. "redesign this SaaS landing page".
+重启会话后，用自然语言描述任务即可触发，例如「帮我重新设计这个 SaaS 的落地页」。
 
-> [!TIP]
-> For precise control, specify the mode explicitly:
-> *"Use premium-frontend-design in CORPORATE mode to redesign the homepage."*
+## 使用提示
 
-> [!NOTE]
-> If your agent doesn't support modular skills, use `premium-frontend-design/SKILL.md` directly as a project rule file, with the other files as deep references.
+`premium-frontend-design` 的 `assets/tokens.schema.css` 提供的是**结构，不是数值**。一份带完整配色的 token 文件会被原样复制，于是所有基于它的项目长得一模一样——这正是本技能要避免的问题，只是从「AI 模板味」变成了「本技能味」。架构照抄，数值必须从项目品牌推导。
 
-## Directory Structure
+面向中文产品时，`standards/cjk-typography.md` 是必读项：行高、字重合成（假粗）、字体栈顺序、标点挤压、禁则换行，以及中文网络字体 3–10MB 的子集化问题。直接套用拉丁文排版默认值，中文界面会又挤又糊。
 
-```text
-pear-skills/
-├── LICENSE
-├── premium-frontend-design/   # Enterprise-grade frontend design skill
-├── git-commit/                # Commit convention: message format + topic-based splitting
-│   └── SKILL.md               # Entry point: format, batching rules, execution flow
-├── github-mirror/             # GitHub download acceleration (prefix-style proxies)
-│   ├── SKILL.md               # Entry point: prefix order, four operations, failure matrix
-│   ├── references/            # proxies.md — capability matrix, speed, LFS gap
-│   └── scripts/               # gh_mirror.py — probe / prefix / fetch / clone / api
-├── huggingface-mirror/        # HuggingFace download acceleration (host-replace mirrors)
-│   ├── SKILL.md               # Entry point: mirror order, three-stage flow, hard rules
-│   ├── references/            # mirrors.md — protocol diffs, aifasthub pitfalls
-│   └── scripts/               # hf_mirror.py — endpoint / env / download / speedtest / resolve
-└── panel-terminal/            # Browser-panel terminal read/write channel (BT / 1Panel)
-    ├── SKILL.md               # Entry point: API, detection, workflow, fallback ladder
-    ├── references/            # 1panel.md, bt-panel.md — protocol and pitfalls
-    └── scripts/               # inject-1panel.js, inject-bt.js — full injectors
-```
+## 收录方向
 
-> [!IMPORTANT]
-> `assets/tokens.schema.css` ships **structure, not values**. A token file with a
-> working palette gets copied verbatim, and then every project built from it looks
-> the same — which is the failure this skill exists to prevent, just relocated one
-> level up. Copy the architecture; derive the values from your brand.
+持续收录新技能，重点在能直接解决问题的方向：安全测试、代码审计、逆向工程、文档生成。欢迎 Star 关注更新。
 
-## Roadmap
-
-New skills are added continuously — planned areas include security testing, code auditing, reverse engineering and documentation generation. Star the repo to stay tuned.
-
-## License
+## 许可协议
 
 [MIT](./LICENSE)
