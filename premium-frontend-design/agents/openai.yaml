@@ -1,5 +1,6 @@
 interface:
-  display_name: "premium frontend design"
+  display_name: "Premium Frontend Design"
+  short_description: "Design and verify web UIs around real user tasks"
 policy:
   products:
     - "chatgpt"
