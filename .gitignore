@@ -15,3 +15,6 @@ Thumbs.db
 
 # Node — only if a skill ever ships tooling
 node_modules/
+
+# Local tests
+tests/
