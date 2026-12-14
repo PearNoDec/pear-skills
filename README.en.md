@@ -14,7 +14,7 @@ Works with ZCode, Claude Code, Cursor, and any tool that supports Agent Skills.
 
 | Skill | Version | What it does |
 | ----- | :-----: | ------------ |
-| [premium-frontend-design](./premium-frontend-design) | 3.0.0 | Enterprise-grade frontend design and implementation: corporate sites, SaaS products, admin systems |
+| [premium-frontend-design](./premium-frontend-design) | 4.0.0 | Design, build and review corporate sites, SaaS and admin tools around real content and user tasks. Verify key flows and responsive layouts. |
 | [git-commit](./git-commit) | 1.0.0 | One commit convention everywhere: Conventional Commits titles with Chinese bullet bodies, split by topic |
 | [github-mirror](./github-mirror) | 1.0.0 | GitHub download acceleration: prefix URLs with a gh-proxy endpoint, probe and fail over automatically, resume with Range |
 | [huggingface-mirror](./huggingface-mirror) | 1.0.0 | HuggingFace download acceleration: pick a mirror by order, switch when it fails or slows down |

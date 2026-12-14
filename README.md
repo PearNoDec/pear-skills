@@ -14,7 +14,7 @@
 
 | 技能 | 版本 | 一句话 |
 | ---- | :--: | ------ |
-| [premium-frontend-design](./premium-frontend-design) | 3.0.0 | 企业级前端设计与实现：官网、SaaS、后台管理系统 |
+| [premium-frontend-design](./premium-frontend-design) | 4.0.0 | 根据真实内容和用户任务设计、实现与评审官网、SaaS 和中后台，验证关键交互与响应式布局 |
 | [git-commit](./git-commit) | 1.0.0 | 统一提交规范：Conventional Commits 标题 + 中文要点正文，按主题分批 |
 | [github-mirror](./github-mirror) | 1.0.0 | GitHub 下载加速：链接前拼 gh-proxy 前缀，自动探活切换，支持断点续传 |
 | [huggingface-mirror](./huggingface-mirror) | 1.0.0 | HuggingFace 下载加速：按镜像顺序选站，失败或低速自动切 |
