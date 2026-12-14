@@ -19,6 +19,7 @@
 
 - 读：`term.buffer.active.getLine(i).translateToString(true)`
 - 写：`socket.send('cmd\r')` —— 文本帧，等价打字 + 回车
+- 13.2 旧 UI 实测：`terminalRefs` 键形如 `terminal-WhCGatPT`，socket 接 `wss://<host>/webssh`，`socketInfo().socket.send()` 返回 `true` 即已发出；`socket.status` 是 ref，解包后为 `OPEN`
 
 ## 注入
 
