@@ -1,335 +1,274 @@
 #!/usr/bin/env node
-/**
- * verify-browser.mjs — render the page and collect the evidence that
- * workflow/browser-verification.md asks for, as files you can look at.
- *
- * Requires Playwright (any recent 1.x) with Chromium:
- *   npm i -D playwright && npx playwright install chromium
- * or a global install. The script imports 'playwright' and fails loudly if absent.
- *
- *   node scripts/verify-browser.mjs <url> [options]
- *
- * Options
- *   --out=<dir>            output directory            (default: ./verify-out)
- *   --widths=375,768,1440,1920                          (default: those four)
- *   --themes=light,dark    themes to render            (default: light,dark)
- *   --theme-attr=data-theme  attribute set on <html>   (default: data-theme; use "class" for .dark)
- *   --tabs=40              how many Tab stops to walk  (default: 40)
- *   --wait=<ms>            extra settle time per view  (default: 400)
- *   --no-full-page         viewport-only screenshots
- *   --reduced-motion       emulate prefers-reduced-motion: reduce
- *   --axe                  run axe-core if it is installed locally (npm i -D axe-core)
- *
- * Output: <out>/report.md, <out>/report.json, and one PNG per width × theme.
- *
- * What it checks
- *   console errors/warnings, failed requests, horizontal overflow per width,
- *   heading outline (one h1, no skipped levels), landmarks, images without alt,
- *   form controls without a label, focus visibility along the Tab path,
- *   LCP / CLS from the performance timeline, viewport meta pinch-zoom,
- *   <html lang>, and (optional) axe-core violations.
- *
- * It does NOT tell you whether the design is good. Open the screenshots.
- */
-
-import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+// Run from the target project. Only inspect URLs safe to load in a fresh browser.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
 
-const require = createRequire(import.meta.url);
-
-// ---------------------------------------------------------------------------
-// CLI
-// ---------------------------------------------------------------------------
-const argv = process.argv.slice(2);
-const url = argv.find((a) => !a.startsWith('--'));
-if (!url) {
-  console.error('Usage: node scripts/verify-browser.mjs <url> [--out=dir] [--widths=375,768,1440,1920] [--themes=light,dark] [--theme-attr=data-theme] [--axe]');
-  process.exit(2);
-}
-const opt = (k, d) => {
-  const hit = argv.find((a) => a.startsWith(`--${k}=`));
-  return hit ? hit.slice(k.length + 3) : d;
-};
-const has = (k) => argv.includes(`--${k}`);
-
-const OUT = resolve(opt('out', 'verify-out'));
-const WIDTHS = opt('widths', '375,768,1440,1920').split(',').map(Number).filter(Boolean);
-const THEMES = opt('themes', 'light,dark').split(',').map((s) => s.trim()).filter(Boolean);
-const THEME_ATTR = opt('theme-attr', 'data-theme');
-const TABS = Number(opt('tabs', 40));
-const WAIT = Number(opt('wait', 400));
-const FULL_PAGE = !has('no-full-page');
-const REDUCED = has('reduced-motion');
-const AXE = has('axe');
-
-let chromium;
-try {
-  ({ chromium } = await import('playwright'));
-} catch {
-  console.error('Playwright not found. Install it:\n  npm i -D playwright && npx playwright install chromium');
-  process.exit(2);
+const local = createRequire(resolve('package.json'));
+const bundled = createRequire(import.meta.url);
+function dependency(id) {
+  try { return local.resolve(id); }
+  catch { return bundled.resolve(id); }
 }
 
-mkdirSync(OUT, { recursive: true });
+const usage = `node verify-browser.mjs <url> [--out=dir] [--channel=chrome] [--widths=390,1280]
+  [--themes=light,dark] [--theme-attr=class|data-theme] [--reduced-motion]
+  [--tabs=20] [--wait=400] [--no-full-page] [--axe] [--compare=before/report.json]`;
 
-// ---------------------------------------------------------------------------
-// In-page probes (run via page.evaluate — keep them dependency-free)
-// ---------------------------------------------------------------------------
-const PROBES = {
-  overflow: () => {
-    const vw = document.documentElement.clientWidth;
-    const bad = [];
-    for (const el of document.querySelectorAll('body *')) {
-      const r = el.getBoundingClientRect();
-      if (r.width === 0) continue;
-      if (r.right > vw + 1 || r.left < -1) {
-        const cs = getComputedStyle(el);
-        if (cs.position === 'fixed' && cs.visibility === 'hidden') continue;
-        bad.push({
-          tag: el.tagName.toLowerCase(),
-          id: el.id || undefined,
-          cls: typeof el.className === 'string' ? el.className.slice(0, 80) : undefined,
-          left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width),
-        });
-        if (bad.length >= 25) break;
+function options() {
+  const string = { type: 'string' };
+  const bool = { type: 'boolean' };
+  const { values: args, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      widths: string, themes: string, 'theme-attr': string, channel: string,
+      tabs: string, wait: string, out: string, compare: string,
+      'no-full-page': bool, 'reduced-motion': bool, axe: bool, help: bool,
+    },
+  });
+  if (args.help) { console.log(usage); process.exit(0); }
+  if (positionals.length !== 1) throw Error(usage);
+  const url = new URL(positionals[0]);
+  if (!['http:', 'https:', 'file:'].includes(url.protocol)) throw Error('Expected HTTP(S) or file URL.');
+  const widths = [...new Set((args.widths ?? '375,768,1440,1920').split(',').map(Number))];
+  const themes = [...new Set((args.themes ?? 'default').split(',').map(s => s.trim()))];
+  const attr = args['theme-attr'];
+  const tabs = Number(args.tabs ?? 20);
+  const wait = Number(args.wait ?? 400);
+  if (!widths.every(w => Number.isInteger(w) && w > 0 && w <= 10000)) throw Error('Invalid widths.');
+  if (!themes.every(t => /^(default|light|dark)$/.test(t))) throw Error('Expected default, light or dark.');
+  if (attr && !/^(?:class|data-[\w-]+)$/.test(attr)) throw Error('Expected class or data-* attribute.');
+  if (![tabs, wait].every(n => Number.isSafeInteger(n) && n >= 0)) throw Error('Invalid tabs or wait.');
+  const out = resolve(args.out ?? 'verify-out');
+  let before;
+  if (args.compare) {
+    if (resolve(args.compare) === join(out, 'report.json')) throw Error('Use a separate --out for the new report.');
+    before = JSON.parse(readFileSync(args.compare, 'utf8')).views;
+    for (const width of widths) for (const theme of themes) {
+      if (!before?.find(v => v.width === width && v.theme === theme)?.inventory) {
+        throw Error(`Baseline has no inventory for ${theme} at ${width}px. Capture matching views first.`);
       }
     }
-    return { vw, scrollWidth: document.documentElement.scrollWidth, bad };
-  },
+  }
+  return { args, url: url.href, out, before, widths, themes, attr, tabs, wait };
+}
 
-  document: () => {
-    const hs = [...document.querySelectorAll('h1,h2,h3,h4,h5,h6')].map((h) => ({
-      level: Number(h.tagName[1]),
-      text: (h.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80),
-    }));
-    const skips = [];
-    let prev = 0;
-    for (const h of hs) {
-      if (prev && h.level > prev + 1) skips.push(`h${prev} → h${h.level} "${h.text}"`);
-      prev = h.level;
+// Runs in the page. Store destinations and field names, never field values.
+function inspect() {
+  const all = selector => [...document.querySelectorAll(selector)];
+  const root = document.documentElement;
+  const vw = root.clientWidth;
+  const overflow = { vw, scrollWidth: root.scrollWidth, bad: [] };
+  // Children of deliberate scroll regions may extend past the viewport.
+  if (root.scrollWidth > vw + 1) {
+    for (const el of all('body *')) {
+      const r = el.getBoundingClientRect();
+      if (r.width && (r.right > vw + 1 || r.left < -1)) {
+        overflow.bad.push({ tag: el.localName, id: el.id, left: Math.round(r.left), right: Math.round(r.right) });
+        if (overflow.bad.length === 10) break;
+      }
     }
-    const q = (s) => document.querySelectorAll(s).length;
-    const imgsNoAlt = [...document.querySelectorAll('img')].filter((i) => !i.hasAttribute('alt')).map((i) => i.currentSrc || i.src).slice(0, 10);
-    const controls = [...document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea')];
-    const unlabeled = controls.filter((c) => {
-      if (c.getAttribute('aria-label') || c.getAttribute('aria-labelledby') || c.getAttribute('title')) return false;
-      if (c.id && document.querySelector(`label[for="${CSS.escape(c.id)}"]`)) return false;
-      return !c.closest('label');
-    }).map((c) => `${c.tagName.toLowerCase()}${c.id ? '#' + c.id : ''}${c.name ? '[name=' + c.name + ']' : ''}`).slice(0, 10);
-    const vp = document.querySelector('meta[name=viewport]')?.getAttribute('content') || '';
-    return {
-      lang: document.documentElement.getAttribute('lang') || null,
-      title: document.title,
-      h1Count: q('h1'),
-      headingSkips: skips,
-      landmarks: { main: q('main'), nav: q('nav'), header: q('header'), footer: q('footer') },
-      imgsNoAlt,
-      unlabeledControls: unlabeled,
-      viewportBlocksZoom: /user-scalable\s*=\s*(no|0)|maximum-scale\s*=\s*1(\.0)?\b/.test(vp),
-      dialogs: q('dialog, [role=dialog]'),
-      liveRegions: q('[aria-live], [role=status], [role=alert]'),
-    };
-  },
+  }
+  const headings = all('h1,h2,h3,h4,h5,h6').map(h => Number(h.tagName[1]));
+  const viewport = document.querySelector('meta[name=viewport]')?.content || '';
+  const controls = all('input:not([type=hidden]), select, textarea, button').filter(el => el.getClientRects().length);
+  const unlabeledControls = controls.filter(el => {
+    if (el.getAttribute('aria-label')?.trim() || el.title || el.labels?.length) return false;
+    if (el.getAttribute('aria-labelledby')?.split(/\s+/).some(id => document.getElementById(id)?.textContent.trim())) return false;
+    if (el.localName === 'button') return !el.innerText.trim() && !el.querySelector('img[alt]:not([alt=""]),svg title');
+    if (el.localName === 'input' && ['button', 'reset', 'submit'].includes(el.type)) return false;
+    return !(el.type === 'image' && el.alt);
+  }).map(el => el.localName + (el.id ? '#' + el.id : el.name ? '[name=' + el.name + ']' : ''));
+  const formKey = f => f ? f.method + ' ' + (f.getAttribute('action') || '(current page)') : '(outside form)';
+  const unique = values => [...new Set(values)].sort();
+  const inventory = {
+    links: unique(all('a[href],area[href]').map(el => el.getAttribute('href'))),
+    forms: unique(all('form').map(formKey)),
+    fields: unique(all('input[name],button[name],textarea[name],select[name]').map(el => formKey(el.form) + ' / ' + el.name)),
+  };
+  return {
+    overflow, inventory,
+    document: {
+      title: document.title, lang: root.lang, h1Count: all('h1').length, main: all('main,[role=main]').length,
+      headingSkips: headings.filter((level, i) => i && level > headings[i - 1] + 1),
+      imgsNoAlt: all('img:not([alt])').map(el => el.id || el.getAttribute('src')?.slice(0, 100) || 'img'),
+      unlabeledControls,
+      viewportBlocksZoom: /(?:user-scalable\s*=\s*(no|0)|maximum-scale\s*=\s*1(\.0+)?)(?=$|[\s,;])/i.test(viewport),
+    },
+  };
+}
 
-  focusState: () => {
-    const el = document.activeElement;
-    if (!el || el === document.body) return { tag: 'body', visible: false, indicator: null };
-    const cs = getComputedStyle(el);
-    const r = el.getBoundingClientRect();
-    const onScreen = r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0;
-    const outline = cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0;
-    const shadow = cs.boxShadow && cs.boxShadow !== 'none';
-    const border = cs.borderStyle !== 'none' && cs.borderColor; // weak signal; only counted with :focus-visible below
-    let fv = false;
-    try { fv = el.matches(':focus-visible'); } catch {}
-    return {
-      tag: el.tagName.toLowerCase(),
-      text: (el.getAttribute('aria-label') || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40),
-      onScreen,
-      focusVisible: fv,
-      indicator: outline ? 'outline' : shadow ? 'box-shadow' : null,
-      visible: onScreen && (outline || shadow),
-    };
-  },
-
-  vitals: () => new Promise((resolveP) => {
-    const out = { lcp: null, cls: 0 };
-    try {
-      new PerformanceObserver((l) => { for (const e of l.getEntries()) out.lcp = Math.round(e.startTime); })
-        .observe({ type: 'largest-contentful-paint', buffered: true });
-      new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) out.cls += e.value; })
-        .observe({ type: 'layout-shift', buffered: true });
-    } catch {}
-    setTimeout(() => resolveP({ lcp: out.lcp, cls: Number(out.cls.toFixed(3)) }), 300);
-  }),
-
-  setTheme: ([attr, theme]) => {
-    const html = document.documentElement;
-    if (attr === 'class') { html.classList.remove('light', 'dark'); html.classList.add(theme); }
-    else html.setAttribute(attr, theme);
-    html.style.colorScheme = theme;
-  },
-};
-
-// ---------------------------------------------------------------------------
-// Run
-// ---------------------------------------------------------------------------
-const report = { url, startedAt: new Date().toISOString(), console: [], failedRequests: [], views: [], document: null, focusWalk: null, axe: null };
-
-const browser = await chromium.launch();
-const context = await browser.newContext({
-  reducedMotion: REDUCED ? 'reduce' : 'no-preference',
-  deviceScaleFactor: 1,
-});
-const page = await context.newPage();
-
-page.on('console', (m) => {
-  if (m.type() === 'error' || m.type() === 'warning') report.console.push({ type: m.type(), text: m.text().slice(0, 300) });
-});
-page.on('pageerror', (e) => report.console.push({ type: 'pageerror', text: String(e).slice(0, 300) }));
-page.on('requestfailed', (r) => report.failedRequests.push({ url: r.url().slice(0, 200), reason: r.failure()?.errorText }));
-page.on('response', (r) => { if (r.status() >= 400) report.failedRequests.push({ url: r.url().slice(0, 200), reason: `HTTP ${r.status()}` }); });
-
-await page.setViewportSize({ width: WIDTHS[WIDTHS.length - 1], height: 900 });
-await page.goto(url, { waitUntil: 'networkidle', timeout: 60_000 });
-await page.waitForTimeout(WAIT);
-
-report.document = await page.evaluate(PROBES.document);
-report.vitals = await page.evaluate(PROBES.vitals);
-
-for (const theme of THEMES) {
-  await page.evaluate(PROBES.setTheme, [THEME_ATTR, theme]);
-  await page.waitForTimeout(150);
-  for (const width of WIDTHS) {
-    await page.setViewportSize({ width, height: width < 768 ? 812 : 900 });
-    await page.waitForTimeout(WAIT);
-    const file = `${theme}-${width}.png`;
-    await page.screenshot({ path: join(OUT, file), fullPage: FULL_PAGE });
-    const overflow = await page.evaluate(PROBES.overflow);
-    report.views.push({ theme, width, screenshot: file, overflow });
+function observeLoad() {
+  const stats = { lcp: null, cls: null };
+  window.__pfdLoad = stats;
+  if (typeof PerformanceObserver === 'undefined') return;
+  if (PerformanceObserver.supportedEntryTypes.includes('largest-contentful-paint')) {
+    new PerformanceObserver(list => {
+      for (const item of list.getEntries()) stats.lcp = Math.round(item.startTime);
+    }).observe({ type: 'largest-contentful-paint', buffered: true });
+  }
+  if (PerformanceObserver.supportedEntryTypes.includes('layout-shift')) {
+    stats.cls = 0;
+    let start, last, score;
+    new PerformanceObserver(list => {
+      for (const item of list.getEntries()) {
+        if (item.hadRecentInput) continue;
+        if (last == null || item.startTime - last >= 1000 || item.startTime - start >= 5000) {
+          score = 0;
+          start = item.startTime;
+        }
+        last = item.startTime;
+        score += item.value;
+        stats.cls = Math.max(stats.cls, Number(score.toFixed(4)));
+      }
+    }).observe({ type: 'layout-shift', buffered: true });
   }
 }
 
-// Focus walk at the primary width, first theme.
-await page.evaluate(PROBES.setTheme, [THEME_ATTR, THEMES[0]]);
-await page.setViewportSize({ width: WIDTHS.includes(1440) ? 1440 : WIDTHS[WIDTHS.length - 1], height: 900 });
-await page.waitForTimeout(150);
-await page.evaluate(() => { document.activeElement?.blur?.(); window.scrollTo(0, 0); });
-const stops = [];
-const seen = new Set();
-for (let i = 0; i < TABS; i++) {
-  await page.keyboard.press('Tab');
-  const s = await page.evaluate(PROBES.focusState);
-  const key = `${s.tag}|${s.text}`;
-  if (s.tag === 'body' || (seen.has(key) && i > 3)) break;
-  seen.add(key);
-  stops.push(s);
-}
-report.focusWalk = {
-  stops: stops.length,
-  firstStopIsSkipLink: /skip/i.test(stops[0]?.text || ''),
-  withoutVisibleIndicator: stops.filter((s) => s.focusVisible && !s.visible).map((s) => `${s.tag} "${s.text}"`).slice(0, 15),
-  offScreen: stops.filter((s) => !s.onScreen).map((s) => `${s.tag} "${s.text}"`).slice(0, 10),
-};
-
-// Optional axe
-if (AXE) {
-  try {
-    const axePath = require.resolve('axe-core/axe.min.js');
-    await page.addScriptTag({ path: axePath });
-    const res = await page.evaluate(async () => {
-      const r = await window.axe.run(document, { resultTypes: ['violations'] });
-      return r.violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.length, targets: v.nodes.slice(0, 3).map((n) => n.target.join(' ')) }));
+async function focusWalk(page, limit) {
+  const stops = [];
+  for (let i = 0; i < limit; i++) {
+    await page.keyboard.press('Tab');
+    const stop = await page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el || el === document.body) return null;
+      const r = el.getBoundingClientRect();
+      const css = getComputedStyle(el);
+      return {
+        label: el.id || el.getAttribute('aria-label') || el.innerText?.trim().slice(0, 45) || el.localName,
+        offscreen: !r.width || !r.height || r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight,
+        ring: (css.outlineStyle !== 'none' && parseFloat(css.outlineWidth) > 0) || css.boxShadow !== 'none',
+      };
     });
-    report.axe = res;
-  } catch (e) {
-    report.axe = { skipped: `axe-core not resolvable (${String(e.message || e).slice(0, 80)}). npm i -D axe-core` };
+    if (!stop) break;
+    stops.push(stop);
+  }
+  return stops;
+}
+
+function removed(before, current) {
+  const missing = {};
+  for (const key of Object.keys(current)) {
+    const now = new Set(current[key]);
+    missing[key] = before[key].filter(value => !now.has(value));
+  }
+  return missing;
+}
+
+async function capture(browser, config, width, theme) {
+  const { args, url, out, before, attr, tabs, wait } = config;
+  const height = width < 768 ? 812 : 900;
+  const context = await browser.newContext({
+    viewport: { width, height },
+    ...(theme === 'default' ? {} : { colorScheme: theme }),
+    reducedMotion: args['reduced-motion'] ? 'reduce' : 'no-preference',
+  });
+  const page = await context.newPage();
+  const view = { width, height, theme, screenshot: `${theme}-${width}.png`, errors: [], notes: [] };
+  const { errors, notes } = view;
+  page.on('console', message => {
+    if (message.type() === 'error') errors.push(message.text().slice(0, 250));
+    if (message.type() === 'warning') notes.push(message.text().slice(0, 250));
+  });
+  page.on('pageerror', err => errors.push(err.message));
+  page.on('response', r => { if (r.status() >= 400) errors.push(`HTTP ${r.status()} ${r.url().slice(0, 200)}`); });
+  page.on('requestfailed', r => notes.push(`${r.failure()?.errorText} ${r.url().slice(0, 200)}`));
+  try {
+    await page.addInitScript(observeLoad);
+    await page.goto(url, { waitUntil: 'load', timeout: 45000 });
+    if (attr && theme !== 'default') {
+      await page.evaluate(([key, value]) => {
+        const root = document.documentElement;
+        if (key !== 'class') root.setAttribute(key, value);
+        else {
+          root.classList.remove('light', 'dark');
+          root.classList.add(value);
+        }
+      }, [attr, theme]);
+    }
+    await page.waitForTimeout(wait);
+    await page.screenshot({ path: join(out, view.screenshot), fullPage: !args['no-full-page'] });
+    view.finalUrl = page.url();
+    Object.assign(view, await page.evaluate(inspect));
+    view.vitals = await page.evaluate(() => window.__pfdLoad);
+    if (before) {
+      const prior = before.find(v => v.width === width && v.theme === theme);
+      view.missing = removed(prior.inventory, view.inventory);
+      for (const [kind, values] of Object.entries(view.missing)) {
+        for (const value of values) notes.push(`Missing ${kind} entry (${value})`);
+      }
+    }
+    if (args.axe) {
+      try {
+        await page.addScriptTag({ path: dependency('axe-core/axe.min.js') });
+        view.axe = await page.evaluate(async () => {
+          const result = await window.axe.run(document, { resultTypes: ['violations'] });
+          return result.violations.map(v => ({
+            id: v.id, help: v.help, impact: v.impact, count: v.nodes.length,
+            targets: v.nodes.slice(0, 3).map(n => n.target),
+          }));
+        });
+        for (const item of view.axe) errors.push(`axe ${item.id} (${item.count}) ${item.help}`);
+      } catch (error) {
+        view.axe = { skipped: error.message.split('\n')[0] };
+        errors.push('axe not run. ' + view.axe.skipped);
+      }
+    }
+    view.focusWalk = await focusWalk(page, tabs);
+    const d = view.document;
+    if (view.overflow.scrollWidth > view.overflow.vw + 1) errors.push(`Document overflow ${view.overflow.scrollWidth}px > ${view.overflow.vw}px`);
+    if (d.viewportBlocksZoom) errors.push('Viewport restricts zoom.');
+    if (d.imgsNoAlt.length) errors.push(`Images missing alt (${d.imgsNoAlt.length})`);
+    if (d.unlabeledControls.length) notes.push('Check accessible names for ' + d.unlabeledControls.join(', '));
+    if (!d.lang) notes.push('Check document language.');
+    if (d.h1Count !== 1 || d.headingSkips.length || d.main !== 1) notes.push('Review heading levels and landmarks.');
+    for (const stop of view.focusWalk) {
+      if (stop.offscreen) notes.push('Check offscreen focus on ' + stop.label);
+      else if (!stop.ring) notes.push('Check focus contrast on ' + stop.label + ' (no outline or shadow detected)');
+    }
+    if (view.vitals?.lcp > 2500 || view.vitals?.cls > 0.1) notes.push('Investigate loading performance under repeatable conditions.');
+    return view;
+  } finally {
+    await context.close();
   }
 }
 
-await browser.close();
-
-// ---------------------------------------------------------------------------
-// Report
-// ---------------------------------------------------------------------------
-const problems = [];
-const errors = report.console.filter((c) => c.type !== 'warning');
-if (errors.length) problems.push(`${errors.length} console error(s)`);
-if (report.failedRequests.length) problems.push(`${report.failedRequests.length} failed request(s)`);
-for (const v of report.views) if (v.overflow.bad.length) problems.push(`horizontal overflow at ${v.width}px (${v.theme})`);
-const d = report.document;
-if (d.h1Count !== 1) problems.push(`${d.h1Count} <h1> elements (expected 1)`);
-if (d.headingSkips.length) problems.push(`heading levels skip: ${d.headingSkips.join('; ')}`);
-if (!d.landmarks.main) problems.push('no <main> landmark');
-if (d.imgsNoAlt.length) problems.push(`${d.imgsNoAlt.length} <img> without alt`);
-if (d.unlabeledControls.length) problems.push(`${d.unlabeledControls.length} unlabeled form control(s)`);
-if (d.viewportBlocksZoom) problems.push('viewport meta blocks pinch-zoom');
-if (!d.lang) problems.push('<html> has no lang attribute');
-if (report.focusWalk.withoutVisibleIndicator.length) problems.push(`${report.focusWalk.withoutVisibleIndicator.length} focus stop(s) with no visible indicator`);
-if (report.vitals?.lcp && report.vitals.lcp > 2500) problems.push(`LCP ${report.vitals.lcp}ms (> 2500)`);
-if (report.vitals?.cls > 0.1) problems.push(`CLS ${report.vitals.cls} (> 0.1)`);
-if (Array.isArray(report.axe) && report.axe.length) problems.push(`${report.axe.length} axe violation type(s)`);
-
-const md = [];
-md.push(`# Browser verification — ${url}`, '', `Rendered ${new Date().toLocaleString()} · widths ${WIDTHS.join('/')} · themes ${THEMES.join(', ')}${REDUCED ? ' · reduced motion' : ''}`, '');
-md.push(problems.length ? `## ${problems.length} problem(s) found` : '## No automated problems found');
-for (const p of problems) md.push(`- ${p}`);
-md.push('', 'A clean automated pass is not a finished design. Open every screenshot and look at it.', '');
-
-md.push('## Screenshots');
-for (const v of report.views) md.push(`- \`${v.screenshot}\` — ${v.theme} @ ${v.width}px${v.overflow.bad.length ? ` — **overflow**: scrollWidth ${v.overflow.scrollWidth} > viewport ${v.overflow.vw}` : ''}`);
-md.push('');
-
-const ov = report.views.filter((v) => v.overflow.bad.length);
-if (ov.length) {
-  md.push('## Horizontal overflow');
-  for (const v of ov) {
-    md.push(`### ${v.theme} @ ${v.width}px`);
-    for (const b of v.overflow.bad.slice(0, 10)) md.push(`- \`${b.tag}${b.id ? '#' + b.id : ''}${b.cls ? '.' + b.cls.split(' ')[0] : ''}\` width ${b.width}, right edge ${b.right} (viewport ${v.overflow.vw})`);
+async function run() {
+  const config = options();
+  const { args, url, out, widths, themes } = config;
+  const { chromium } = bundled(dependency('playwright'));
+  mkdirSync(out, { recursive: true });
+  const report = { url, startedAt: new Date().toISOString(), options: args, views: [] };
+  const browser = await chromium.launch({ channel: args.channel });
+  try {
+    for (const theme of themes) for (const width of widths) {
+      report.views.push(await capture(browser, config, width, theme));
+    }
+  } finally {
+    await browser.close();
   }
-  md.push('');
+  const lines = ['# Browser samples', '', url, '', 'Inspect the screenshots and try the actual workflow. Notes require review.'];
+  for (const v of report.views) {
+    lines.push('', `## [${v.width} × ${v.height} (${v.theme})](${v.screenshot})`, '',
+      `Page loaded at ${v.finalUrl}`, '',
+      `Sampled ${v.focusWalk.length} tab stops. LCP ${v.vitals?.lcp ?? 'n/a'} ms. CLS ${v.vitals?.cls ?? 'n/a'}.`, '');
+    for (const error of new Set(v.errors)) lines.push('- **Error** ' + error);
+    for (const note of new Set(v.notes)) lines.push('- Review ' + note);
+    if (Array.isArray(v.axe)) lines.push(`- axe found ${v.axe.length} violation types.`);
+    if (v.missing) lines.push(`- ${Object.values(v.missing).flat().length} baseline entries missing.`);
+    if (!v.errors.length && !v.notes.length) lines.push('No automated findings in this sample.');
+  }
+  lines.push('', 'These samples do not test event handlers, form submissions, alternate data states, assistive technology or visual quality.', '');
+  writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, 2));
+  writeFileSync(join(out, 'report.md'), lines.join('\n'));
+  const errors = report.views.flatMap(v => v.errors).length;
+  const notes = report.views.flatMap(v => v.notes).length;
+  console.log(`${report.views.length} views, ${errors} errors, ${notes} notes. See ${join(out, 'report.md')}`);
+  process.exitCode = errors ? 1 : 0;
 }
 
-md.push('## Console');
-if (!report.console.length) md.push('Clean.');
-for (const c of report.console.slice(0, 30)) md.push(`- **${c.type}** ${c.text}`);
-md.push('');
-if (report.failedRequests.length) {
-  md.push('## Failed requests');
-  for (const r of report.failedRequests.slice(0, 30)) md.push(`- ${r.reason} — ${r.url}`);
-  md.push('');
-}
-
-md.push('## Document', `- lang: \`${d.lang}\` · title: "${d.title}"`, `- h1: ${d.h1Count} · heading skips: ${d.headingSkips.length ? d.headingSkips.join('; ') : 'none'}`,
-  `- landmarks: main ${d.landmarks.main}, nav ${d.landmarks.nav}, header ${d.landmarks.header}, footer ${d.landmarks.footer}`,
-  `- images without alt: ${d.imgsNoAlt.length}${d.imgsNoAlt.length ? ' — ' + d.imgsNoAlt.join(', ') : ''}`,
-  `- unlabeled controls: ${d.unlabeledControls.length}${d.unlabeledControls.length ? ' — ' + d.unlabeledControls.join(', ') : ''}`,
-  `- dialogs: ${d.dialogs} · live regions: ${d.liveRegions} · viewport blocks zoom: ${d.viewportBlocksZoom}`, '');
-
-md.push('## Keyboard path', `- Tab stops walked: ${report.focusWalk.stops} · first stop is a skip link: ${report.focusWalk.firstStopIsSkipLink}`,
-  `- stops with :focus-visible but no visible outline/box-shadow: ${report.focusWalk.withoutVisibleIndicator.length}${report.focusWalk.withoutVisibleIndicator.length ? ' — ' + report.focusWalk.withoutVisibleIndicator.join(', ') : ''}`,
-  `- focused elements off screen: ${report.focusWalk.offScreen.length}${report.focusWalk.offScreen.length ? ' — ' + report.focusWalk.offScreen.join(', ') : ''}`, '');
-
-md.push('## Vitals (lab, single load)', `- LCP: ${report.vitals?.lcp ?? 'n/a'} ms · CLS: ${report.vitals?.cls ?? 'n/a'}`, '');
-
-if (report.axe) {
-  md.push('## axe-core');
-  if (Array.isArray(report.axe)) {
-    if (!report.axe.length) md.push('No violations.');
-    for (const v of report.axe) md.push(`- **${v.impact}** ${v.id} — ${v.help} (${v.nodes} node(s): ${v.targets.join(' | ')})`);
-  } else md.push(report.axe.skipped);
-  md.push('');
-}
-
-md.push('## Not verified by this script', '- Whether the design is distinctive, coherent or on-brand — look at the screenshots',
-  '- Empty / loading / error / permission states — force them and screenshot again',
-  '- Screen-reader announcement order, real-device touch, Safari and Firefox',
-  '- Contrast of every text/background pair — run axe (`--axe`) or a contrast tool', '');
-
-writeFileSync(join(OUT, 'report.md'), md.join('\n'));
-writeFileSync(join(OUT, 'report.json'), JSON.stringify(report, null, 2));
-
-console.log(md.slice(0, 4 + problems.length).join('\n'));
-console.log(`\nFull report: ${join(OUT, 'report.md')}`);
-process.exit(problems.length ? 1 : 0);
+run().catch(error => {
+  console.error(error.message);
+  process.exitCode = 2;
+});
