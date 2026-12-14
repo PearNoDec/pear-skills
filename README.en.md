@@ -2,7 +2,7 @@
 
 # pear-skills
 
-![skills](https://img.shields.io/badge/skills-5-8A2BE2) ![license](https://img.shields.io/badge/license-MIT-blue)
+![skills](https://img.shields.io/badge/skills-6-8A2BE2) ![license](https://img.shields.io/badge/license-MIT-blue)
 
 **A collection of practical skills for AI coding agents.**
 
@@ -18,7 +18,8 @@ Works with ZCode, Claude Code, Cursor, and any tool that supports Agent Skills.
 | [git-commit](./git-commit) | 1.0.0 | One commit convention everywhere: Conventional Commits titles with Chinese bullet bodies, split by topic |
 | [github-mirror](./github-mirror) | 1.0.0 | GitHub download acceleration: prefix URLs with a gh-proxy endpoint, probe and fail over automatically, resume with Range |
 | [huggingface-mirror](./huggingface-mirror) | 1.0.0 | HuggingFace download acceleration: pick a mirror by order, switch when it fails or slows down |
-| [panel-terminal](./panel-terminal) | 1.1.0 | Terminal read/write for BT Panel and 1Panel: read xterm text, send commands over the panel's own WebSocket |
+| [panel-terminal](./panel-terminal) | 1.2.1 | Terminal read/write for BT Panel and 1Panel: /xterm pages, in-page modals and 1Panel; read xterm text and send commands over the panel's WebSocket |
+| [image-compress](./image-compress) | 1.0.0 | Default image compression: PearAPI endpoint, same dimensions, overwrites the original in place by default |
 
 ## Installation
 
