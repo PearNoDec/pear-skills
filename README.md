@@ -2,7 +2,7 @@
 
 # pear-skills
 
-![skills](https://img.shields.io/badge/skills-6-8A2BE2) ![license](https://img.shields.io/badge/license-MIT-blue)
+![skills](https://img.shields.io/badge/skills-7-8A2BE2) ![license](https://img.shields.io/badge/license-MIT-blue)
 
 **一个分享实用 AI 编程代理技能的仓库。**
 
@@ -20,6 +20,7 @@
 | [huggingface-mirror](./huggingface-mirror) | 1.0.0 | HuggingFace 下载加速：按镜像顺序选站，失败或低速自动切 |
 | [panel-terminal](./panel-terminal) | 1.2.1 | 宝塔 / 1Panel 终端读写：覆盖 /xterm 页、业务页弹框与 1Panel，读 xterm 文本、走面板 WebSocket 发命令 |
 | [image-compress](./image-compress) | 1.0.0 | 图片压缩默认通道：走 PearAPI 压缩接口，保持尺寸，默认原地覆盖原图 |
+| [file-upload-takeover](./file-upload-takeover) | 1.0.0 | 网页文件上传接管：任何浏览器控制插件都能把本地文件直接送进 `<input type=file>`、showOpenFilePicker 或拖拽区，附 CDP/Playwright/Puppeteer/Selenium 配方与系统对话框兜底 |
 
 ## 安装使用
 
